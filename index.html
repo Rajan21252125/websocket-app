@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebSocket Chat</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #0f172a, #111827);
+      color: #fff;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .container {
+      width: 90%;
+      max-width: 900px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 20px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    h1 {
+      font-size: 36px;
+      color: #00e5ff;
+      text-align: center;
+    }
+
+    #status {
+      text-align: center;
+      color: #34d399;
+      font-weight: bold;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      outline: none;
+    }
+
+    input::placeholder { color: rgba(255, 255, 255, 0.6); }
+
+    button {
+      background: linear-gradient(135deg, #00bcd4, #00e5ff);
+      color: #000;
+      border: none;
+      padding: 12px 16px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: bold;
+      transition: transform 0.2s ease;
+    }
+
+    button:hover { transform: translateY(-2px); }
+    button:active { transform: translateY(0); }
+
+    .row { display: flex; gap: 10px; }
+    .row button { flex: 1; width: auto; }
+
+    #chat {
+      display: none;
+    }
+
+    #roomInfo {
+      margin: 10px 0;
+      font-weight: bold;
+      color: #ffd54f;
+      text-align: center;
+    }
+
+    /* ========================= */
+    /*  CHAT UI (WhatsApp style) */
+    /* ========================= */
+    .chat-wrapper {
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      gap: 15px;
+    }
+
+    .chat-box {
+      background: rgba(0, 0, 0, 0.4);
+      border-radius: 20px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      height: 400px;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding-right: 5px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: fadeIn 0.4s ease;
+    }
+
+    .message {
+      max-width: 70%;
+      padding: 10px 12px;
+      border-radius: 15px;
+      position: relative;
+      animation: pop 0.3s ease;
+    }
+
+    .message.me {
+      background: #00e5ff;
+      color: #000;
+      margin-left: auto;
+      border-bottom-right-radius: 4px;
+    }
+
+    .message.other {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      margin-right: auto;
+      border-bottom-left-radius: 4px;
+    }
+
+    .meta {
+      font-size: 12px;
+      opacity: 0.7;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tag {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .input-row input {
+      flex: 1;
+    }
+
+    .members {
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 20px;
+      padding: 15px;
+      height: 400px;
+      overflow-y: auto;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .member {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      margin-bottom: 8px;
+      background: rgba(255, 255, 255, 0.06);
+      transition: background 0.2s ease;
+    }
+
+    .member:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      color: #000;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes pop {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    /* RESPONSIVE */
+    @media (max-width: 900px) {
+      .chat-wrapper {
+        grid-template-columns: 1fr;
+      }
+      .members {
+        height: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>WebSocket Chat</h1>
+    <p id="status">Disconnected : ws://localhost:8080</p>
+
+    <!-- LOBBY -->
+    <div id="lobby">
+      <input type="text" id="usernameInput" placeholder="Enter your username" />
+
+      <button id="createRoomBtn">Create Random Room</button>
+
+      <div class="row">
+        <input type="text" id="joinRoomInput" placeholder="Enter room code" />
+        <button id="joinRoomBtn">Join Room</button>
+      </div>
+    </div>
+
+    <!-- CHAT -->
+    <div id="chat">
+      <p id="roomInfo"></p>
+
+      <div class="chat-wrapper">
+        <div class="chat-box">
+          <div class="messages" id="messages"></div>
+
+          <div class="input-row">
+            <input type="text" id="messageInput" placeholder="Type message..." />
+            <button id="sendBtn">Send</button>
+          </div>
+
+          <button id="exitRoomBtn" style="margin-top: 10px;">Exit Room</button>
+        </div>
+
+        <div class="members">
+          <h3 style="margin-bottom: 10px;">Members</h3>
+          <div id="memberList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const lobbyEl = document.getElementById("lobby");
+    const chatEl = document.getElementById("chat");
+    const exitRoomBtn = document.getElementById("exitRoomBtn");
+
+    const statusEl = document.getElementById("status");
+    const roomInfo = document.getElementById("roomInfo");
+
+    const createRoomBtn = document.getElementById("createRoomBtn");
+    const joinRoomBtn = document.getElementById("joinRoomBtn");
+
+    const usernameInput = document.getElementById("usernameInput");
+    const joinRoomInput = document.getElementById("joinRoomInput");
+
+    const messagesEl = document.getElementById("messages");
+    const memberListEl = document.getElementById("memberList");
+
+    const messageInput = document.getElementById("messageInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    let currentRoom = null;
+    let username = null;
+
+    const socket = new WebSocket("ws://localhost:8080");
+
+    // ===== Helper functions =====
+    function showLobby() {
+      lobbyEl.style.display = "block";
+      chatEl.style.display = "none";
+      roomInfo.textContent = "";
+      currentRoom = null;
+      messagesEl.innerHTML = "";
+      memberListEl.innerHTML = "";
+    }
+
+    function showChat(room) {
+      lobbyEl.style.display = "none";
+      chatEl.style.display = "block";
+      roomInfo.textContent = `Room: ${room}`;
+    }
+
+    function randomColor(name) {
+      let hash = 0;
+      for (let i = 0; i < name.length; i++) {
+        hash = name.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      const color = `hsl(${hash % 360}, 70%, 55%)`;
+      return color;
+    }
+
+    function appendMessage(from, text, isMe = false) {
+      const msgEl = document.createElement("div");
+      msgEl.classList.add("message");
+      msgEl.classList.add(isMe ? "me" : "other");
+
+      const meta = document.createElement("div");
+      meta.classList.add("meta");
+
+      const tag = document.createElement("span");
+      tag.classList.add("tag");
+      tag.style.background = randomColor(from);
+
+      meta.innerHTML = `<span class="tag" style="background:${randomColor(from)}"></span> <strong>${from}</strong>`;
+      msgEl.appendChild(meta);
+
+      const txt = document.createElement("div");
+      txt.textContent = text;
+      msgEl.appendChild(txt);
+
+      messagesEl.appendChild(msgEl);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function updateMemberList(members) {
+      memberListEl.innerHTML = "";
+      members.forEach(m => {
+        const el = document.createElement("div");
+        el.classList.add("member");
+
+        const avatar = document.createElement("div");
+        avatar.classList.add("avatar");
+        avatar.style.background = randomColor(m);
+        avatar.textContent = m[0].toUpperCase();
+
+        el.appendChild(avatar);
+        el.appendChild(document.createTextNode(m));
+        memberListEl.appendChild(el);
+      });
+    }
+
+    // ===== WebSocket =====
+    socket.addEventListener("open", () => {
+      statusEl.textContent = "Connected : ws://localhost:8080";
+      statusEl.style.color = "limegreen";
+      appendSystem("Connected to the server.");
+    });
+
+    socket.addEventListener("close", () => {
+      statusEl.textContent = "Disconnected : ws://localhost:8080";
+      statusEl.style.color = "red";
+      appendSystem("Disconnected from the server.");
+      showLobby();
+    });
+
+    socket.addEventListener("message", (event) => {
+      const msg = JSON.parse(event.data);
+
+      if (msg.type === "chat") {
+        appendMessage(msg.from, msg.text, msg.from === username);
+      } else if (msg.type === "system") {
+        appendSystem(msg.text);
+      } else if (msg.type === "members") {
+        updateMemberList(msg.members);
+      }
+    });
+
+    function appendSystem(text) {
+      const sys = document.createElement("div");
+      sys.classList.add("message", "other");
+      sys.style.background = "rgba(255,255,255,0.10)";
+      sys.style.margin = "auto";
+      sys.style.maxWidth = "100%";
+      sys.style.textAlign = "center";
+
+      sys.textContent = text;
+      messagesEl.appendChild(sys);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    // ===== Lobby actions =====
+    joinRoomBtn.addEventListener("click", () => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+
+      username = usernameInput.value.trim() || "Anonymous";
+      const room = joinRoomInput.value.trim();
+      if (!room) return;
+
+      currentRoom = room;
+
+      socket.send(JSON.stringify({ type: "join", room, username }));
+      showChat(room);
+    });
+
+    createRoomBtn.addEventListener("click", () => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+
+      username = usernameInput.value.trim() || "Anonymous";
+      const room = generateRoomCode();
+      currentRoom = room;
+
+      socket.send(JSON.stringify({ type: "join", room, username }));
+      showChat(room);
+    });
+
+    // ===== Chat actions =====
+    sendBtn.addEventListener("click", () => {
+      if (!currentRoom) return;
+
+      const message = messageInput.value.trim();
+      if (!message) return;
+
+      socket.send(JSON.stringify({ type: "message", text: message }));
+    //   appendMessage(username, message, true);
+      messageInput.value = "";
+    });
+
+    exitRoomBtn.addEventListener("click", () => {
+      socket.send(JSON.stringify({ type: "leave" }));
+      showLobby();
+    });
+
+    function generateRoomCode() {
+      return Math.floor(100000 + Math.random() * 900000).toString();
+    }
+  </script>
+</body>
+</html>
